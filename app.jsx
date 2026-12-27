@@ -51,9 +51,9 @@ function Choices({items,value,set}){
 function Btn({children,icon:Icon,primary,action,...props}){
   return <button className={primary?'primary':''} onClick={action} {...props}>{Icon&&<Icon size={17}/>}{children}</button>
 }
-function Shot({p,s,mini=false,play=false}){
+function Shot({p,s,mini=false,play=false,offset}){
   return <div className={'shot layout'+p.style+' '+(mini?'mini':'')} style={{aspectRatio:p.ratio.replace(':','/'),background:colors[p.color]}}>
-    <img className={(play?'motion '+s.move.replaceAll(' ',''):'')} src={image(p,s.asset)} style={{animationDuration:s.duration+'s'}}/>
+    <img className={play||offset!=null?'motion '+s.move.replaceAll(' ',''):''} src={image(p,s.asset)} style={{animationDuration:s.duration+'s',animationPlayState:offset==null?'running':'paused',animationDelay:offset==null?'0s':-offset+'s'}}/>
     {p.logo&&<img className="logo" src={p.logo}/>}
     {p.style===2&&<img className="detail" src={image(p,(s.asset+1)%3)}/>}
     {p.speaker==='Avatar'&&<div className="presenter"><img src={photos[9+voices.indexOf(p.voice)]}/></div>}
@@ -105,7 +105,11 @@ function App(){
   const [selection,choose]=useState([0])
   const [custom,setCustom]=useState(false)
   const [scriptText,setText]=useState('')
-  const [proposal,propose]=useState(null)
+  const chatLog=useRef(null)
+  useEffect(()=>{
+    const log=chatLog.current
+    if(log)log.scrollTop=log.scrollHeight
+  },[p.chat,p.notes,right,page])
   const [past,history]=useState([])
   const [future,redo]=useState([])
   const [notice,notify]=useState('')
@@ -118,6 +122,9 @@ function App(){
   const fileInput=useRef(null)
   const timer=useRef()
   const screen=useRef()
+  const track=useRef()
+  const resumeAfterDrag=useRef(false)
+  const scriptPanel=useRef(null)
   const total=p.scenes.reduce((a,s)=>a+s.duration,0)
   const current=p.scenes[index]||p.scenes[0]
   const start=i=>p.scenes.slice(0,i).reduce((a,s)=>a+s.duration,0)
@@ -132,14 +139,34 @@ function App(){
   useEffect(()=>{if(notice){const t=setTimeout(()=>notify(''),2500);return ()=>clearTimeout(t)}},[notice])
   useEffect(()=>{
     if(!playing)return
-    const t=setInterval(()=>seek(v=>Math.min(total,v+.1*p.rate)),100)
-    return ()=>clearInterval(t)
+    let last=performance.now()
+    let frame
+    function tick(now){
+      const delta=(now-last)*p.rate/1000
+      last=now
+      seek(v=>Math.min(total,v+delta))
+      frame=requestAnimationFrame(tick)
+    }
+    frame=requestAnimationFrame(tick)
+    return ()=>cancelAnimationFrame(frame)
   },[playing,total,p.rate])
+  function sceneAt(value){
+    const found=p.scenes.findIndex((_,i)=>start(i+1)>value)
+    return found<0?Math.max(0,p.scenes.length-1):found
+  }
   useEffect(()=>{
-    if(!playing)return
-    if(position>=total)play(false)
-    else select(p.scenes.findIndex((_,i)=>start(i+1)>position))
-  },[position,playing])
+    if(playing&&position>=total)play(false)
+    select(sceneAt(position))
+  },[position,total,playing])
+  useEffect(()=>{
+    const panel=scriptPanel.current
+    const line=panel?.querySelector('.line.selected')
+    if(line&&panel.scrollHeight>panel.clientHeight){
+      const bounds=panel.getBoundingClientRect()
+      const row=line.getBoundingClientRect()
+      if(row.top<bounds.top||row.bottom>bounds.bottom)panel.scrollTop+=row.top-bounds.top-10
+    }
+  },[index,left])
   useEffect(()=>{
     if(!playing||muted||!current||p.speaker==='None'||!window.speechSynthesis)return
     speak(current.text,current.voiceVersion)
@@ -157,7 +184,7 @@ function App(){
   function jump(i){play(false);select(i);seek(start(i))}
   function navigate(next){setPickerOrigin('');play(false);setPreviewPlay(false);setPreviewIndex(0);show('');go(next);window.scrollTo(0,0)}
   function reset(next,view){
-    update(next);navigate(view);select(0);seek(0);history([]);redo([]);setStep(0);setUrlError('');setCustom(false);setText('');choose([0]);setBatch([]);message('');propose(null);setCloneError('');search('')
+    update(next);navigate(view);select(0);seek(0);history([]);redo([]);setStep(0);setUrlError('');setCustom(false);setText('');choose([0]);setBatch([]);message('');setCloneError('');search('')
   }
   function home(){reset(homeProject(),'Home')}
   function open(item){reset(item.isDraft?{...item,isDraft:false}:item,item.isDraft?'Script review':'Editor')}
@@ -339,7 +366,6 @@ function App(){
     const source=p.productUrl||p.prompt
     const id=/watch/i.test(source)?1:/server|hive/i.test(source)?2:p.idProduct
     const next={...p,idProduct:id,name:products[id],description:descriptions[id],price:project(id).price,chat:p.prompt.trim()?[p.prompt]:[]}
-    if(!p.productUrl&&p.prompt!==samplePrompt&&p.prompt.trim()&&!p.prompt.includes('://'))next.description=p.prompt.slice(0,1000)
     if(!p.selectedProduct&&p.files.some(f=>f.src))next.assets=[...p.assets].reverse()
     if(p.selectedProduct&&!p.productUrl)Object.assign(next,{name:p.name,description:p.description,idProduct:p.idProduct,price:p.price})
     next.scenes=draft(next)
@@ -397,26 +423,95 @@ function App(){
       notify('Scene '+(i+1)+' voice regenerated')
     })
   }
-  function suggest(text){
-    const targets=p.scenes.map((_,i)=>i)
-    const scenes=p.scenes.map((s,i)=>{
-      const lower=text.toLowerCase()
+  function interpretEdit(text,scenes,defaultIndex){
+    const instruction=text.replace(/["“「][^"”」]*["”」]/g,'')
+    const quote=text.match(/["“「]([^"”」]+)["”」]/)?.[1]?.trim()
+    const number=instruction.match(/(?:scene|shot|slide|step|part)\s*#?\s*(\d+)|第\s*([一二三四五六七八九十\d]+)\s*[幕段个步镜]/i)
+    const ordinal=instruction.match(/\b(first|second|third|fourth|last)\s+(scene|shot|step|slide)\b/i)
+    let target=defaultIndex
+    if(number){
+      const value=number[1]||number[2]
+      target=(Number(value)||'一二三四五六七八九十'.indexOf(value)+1)-1
+    }else if(ordinal){
+      target=ordinal[1].toLowerCase()==='last'?scenes.length-1:['first','second','third','fourth'].indexOf(ordinal[1].toLowerCase())
+    }else if(/current scene|this scene|当前|这一幕|这段/i.test(instruction))target=index
+    else if(/opening|intro|开头|开场|首幕/i.test(instruction))target=0
+    else if(/ending|outro|结尾|最后一幕/i.test(instruction))target=scenes.length-1
+    if(target!=null&&!scenes[target])return {reply:'Which scene should I edit? This video has '+scenes.length+' scenes.'}
+    const title=/\b(title|headline)\b|标题/i.test(instruction)
+    const narration=/\b(script|narration|voiceover|caption|subtitle|text|say|line)\b|旁白|字幕|讲稿|文案|文字/i.test(instruction)
+    const shorten=/shorter|shorten|trim|concise|简短|精简|缩短|简洁|删减|压缩/i.test(instruction)
+    const tone=/friendly|casual|conversational|professional|formal|口语|亲切|自然|专业|正式/i.test(instruction)
+    const closeup=/close[ -]?up|特写|接口图|接口细节/i.test(instruction)
+    const visual=closeup||/\b(image|photo|picture|visual|background|footage)\b|画面|图片|素材/i.test(instruction)
+    const motion=effects.find(effect=>instruction.toLowerCase().includes(effect.toLowerCase()))
+    const seconds=instruction.match(/(\d+(?:\.\d+)?)\s*(?:s\b|seconds?\b|秒)/i)
+    const duration=seconds&&Number(seconds[1])
+    const explicit=quote&&(title||narration)&&/replace|change|set|say|write|use|make|改|换|写|说|设置/i.test(instruction)
+    if(explicit&&target==null&&scenes.length>1)return {reply:'Which scene should use that wording? Please include a scene number.'}
+    if((title&&!explicit)||(!explicit&&!shorten&&!tone&&!visual&&!motion&&!duration)){
+      return {reply:'What would you like me to change? Try “Shorten scene 2” or “Use a close-up in scene 3.” For exact wording, put the new title or narration in quotation marks.'}
+    }
+    if(duration&&(duration<1||duration>600))return {reply:'Please choose a duration between 1 and 600 seconds.'}
+    const changes=new Set()
+    const result=scenes.map((scene,i)=>{
+      if(target!=null&&target!==i)return scene
       const patch={}
-      if(/image|photo|close|shot|visual|replace/.test(lower))patch.asset=lower.includes('close')?2:(s.asset+1)%3
-      if(/short|trim|concise/.test(lower)){
-        patch.text=s.text.split(' ').slice(0,Math.max(2,Math.ceil(s.text.split(' ').length/2))).join(' ')
-        patch.duration=Math.max(2,s.duration*.75)
+      if(explicit)patch[title?'title':'text']=quote.slice(0,1000)
+      if(shorten&&!explicit){
+        const words=scene.text.trim().split(/\s+/)
+        const count=Math.max(1,Math.ceil(words.length*.65))
+        patch.text=words.length>1?words.slice(0,count).join(' ').replace(/[,:;]+$/,'')+'.':scene.text.slice(0,Math.ceil(scene.text.length*.65))
+        if(!duration)patch.duration=Math.max(1,scene.duration*.75)
       }
-      if(!Object.keys(patch).length)patch.text=lower.includes('friendly')?'Let’s take a look! '+s.text:text
+      if(tone&&!explicit){
+        const base=(patch.text??scene.text).replace(/^(Let’s take a look! |Key point: )/,'')
+        patch.text=(/professional|formal|专业|正式/i.test(instruction)?'Key point: ':'Let’s take a look! ')+base
+      }
+      if(visual)patch.asset=closeup?2:(scene.asset+1)%3
+      if(motion)patch.move=motion
+      if(duration)patch.duration=target==null?duration/scenes.length:duration
       if(patch.text)patch.text=patch.text.slice(0,1000)
-      return {...s,...patch}
+      const fields={title:'title',text:'narration',asset:'visuals',move:'camera motion',duration:'timing'}
+      for(const key of Object.keys(patch)){
+        if(patch[key]===scene[key])delete patch[key]
+        else changes.add(fields[key])
+      }
+      return Object.keys(patch).length?{...scene,...patch}:scene
     })
-    propose({scenes,text,targets});message('');play(false)
+    if(!changes.size)return {reply:'That setting is already in place. What else would you like to change?'}
+    return {scenes:result,reply:'I updated the '+[...changes].join(' and ')+' '+(target==null?'across the video':'in scene '+(target+1))+'.'}
   }
-  function apply(){
-    const {scenes,text,targets}=proposal
-    const patch={scenes,notes:[],chat:[...p.chat,text],versions:[...p.versions,{scenes,style:p.style}],tokens:(p.tokens||0)+estimateTokens(text)+sceneTokens(targets.map(i=>scenes[i]))}
-    run(['Updating selected scenes','Refreshing preview'],()=>{commit(patch);propose(null);jump(targets[0])})
+  function sendEdit(){
+    const text=msg.trim()
+    if(!text||!current)return
+    const result=interpretEdit(text,p.scenes)
+    if(result.scenes)applyEdit(result.scenes,text,result.reply)
+    else change({chat:[...p.chat,text,{role:'assistant',text:result.reply}]})
+    message('')
+  }
+  function applyEdit(scenes,text,reply,notes=p.notes){
+    const changed=scenes.filter((s,i)=>s!==p.scenes[i])
+    commit({
+      scenes,notes,
+      chat:[...p.chat,text,{role:'assistant',text:reply}],
+      versions:[...p.versions,{scenes,style:p.style}],
+      tokens:(p.tokens||0)+estimateTokens(text)+sceneTokens(changed)
+    })
+    jump(index)
+  }
+  function applyComments(){
+    let scenes=p.scenes
+    const pending=[]
+    const replies=[]
+    for(const note of p.notes){
+      const result=interpretEdit(note.text,scenes,note.index)
+      if(result.scenes)scenes=result.scenes
+      else pending.push(note)
+      replies.push(result.reply)
+    }
+    if(scenes!==p.scenes)applyEdit(scenes,'Apply comments',replies.join(' '),pending)
+    else change({chat:[...p.chat,'Apply comments',{role:'assistant',text:replies.join(' ')}]})
   }
   const uploads=<><input ref={fileInput} hidden type="file" multiple accept="image/*,.pdf,.txt,.docx,.pptx,video/*" onChange={readFiles}/>
     <div className="row wrap">{p.files.map((f,i)=>f.name==='Removed'?null:<span className="chip" key={i}>{f.src?<img src={f.src}/>:<FileText size={15}/>}{f.name}<X size={14} onClick={()=>change({files:p.files.map((v,n)=>i===n?{...v,name:'Removed',src:null}:v),assets:p.assets.filter(n=>n!==i+3)})}/></span>)}</div></>
@@ -555,12 +650,33 @@ function App(){
   function assetPicker(value,selectAsset){
     return <div className="assets">{allAssets.map(n=><button key={n} className={value===n?'selected':''} onClick={()=>selectAsset(n)}><img src={image(p,n)}/></button>)}</div>
   }
+  function seekTo(value){
+    const target=Math.max(0,Math.min(total,value))
+    seek(target)
+    select(sceneAt(target))
+  }
+  function scrub(event){
+    const rect=track.current.getBoundingClientRect()
+    seekTo((event.clientX-rect.left)/rect.width*total)
+  }
+  function beginScrub(event){
+    if(event.button!==0)return
+    resumeAfterDrag.current=playing
+    play(false)
+    event.currentTarget.setPointerCapture(event.pointerId)
+    scrub(event)
+  }
+  function endScrub(event){
+    if(!event.currentTarget.hasPointerCapture(event.pointerId))return
+    if(event.type==='pointerup')scrub(event)
+    event.currentTarget.releasePointerCapture(event.pointerId)
+    if(resumeAfterDrag.current)play(true)
+    resumeAfterDrag.current=false
+  }
   const controls=<div className="row control">
     <Btn icon={playing?Pause:Play} action={()=>{if(position>=total)jump(0);play(!playing)}}>{playing?'Pause':'Play'}</Btn>
     <small>{time(position)} / {time(total)}</small>
-    <input type="range" min={0} max={total} step={.1} value={position} onChange={e=>{
-      const v=+e.target.value;seek(v);select(p.scenes.findIndex((_,i)=>start(i+1)>v)<0?p.scenes.length-1:p.scenes.findIndex((_,i)=>start(i+1)>v))
-    }}/>
+    <input aria-label="Playback position" type="range" min={0} max={total} step="any" value={position} onChange={e=>seekTo(+e.target.value)}/>
     <select value={p.rate} onChange={e=>change({rate:+e.target.value})}>{[.75,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}</select>
     <Btn icon={muted?VolumeX:Volume2} action={()=>mute(!muted)}/><Btn icon={Maximize} action={()=>screen.current.requestFullscreen()}/>
   </div>
@@ -572,7 +688,7 @@ function App(){
       {themeButton}{saveButton}<Btn icon={Share2} action={()=>show('Share')}>Share</Btn><Btn primary icon={Download} disabled={!current} action={()=>show('Export')}>Export</Btn><Btn icon={PanelRight} action={()=>toggleRight(!right)}/>
     </div>
     <div className="work">
-      {left&&<aside><h3>Script</h3>{p.scenes.map((s,i)=>
+      {left&&<aside ref={scriptPanel}><h3>Script</h3>{p.scenes.map((s,i)=>
         <div key={i} className={'line '+(i===index?'selected':'')} onClick={()=>jump(i)}>
           <small>Scene {i+1} · {time(s.duration)}</small>
           <textarea aria-label={'Scene '+(i+1)+' narration'} maxLength={1000} value={s.text} onChange={e=>sceneChange({text:e.target.value},i)}/>
@@ -584,18 +700,38 @@ function App(){
         </div>)}
       </aside>}
       {current?<div className="center">
-        <div className="screen" ref={modal==='Export complete'?null:screen}><Shot key={index} p={p} s={current} play={playing}/></div>
+        <div className="screen" ref={modal==='Export complete'?null:screen}><Shot key={index} p={p} s={current} offset={Math.max(0,position-start(index))}/></div>
         {controls}
         <div className="row"><Btn action={()=>show('Edit scene')}>Edit scene</Btn><Btn icon={MessageSquare} action={()=>show('Add comment')}>Comment</Btn><span className="spacer"/><Btn icon={ArrowLeft} disabled={!index} action={()=>reorder(index-1)}/><Btn icon={ArrowRight} disabled={index===p.scenes.length-1} action={()=>reorder(index+1)}/></div>
-        <div className="timeline">{p.scenes.map((s,i)=><button key={i} draggable onDragStart={e=>e.dataTransfer.setData('text/plain',String(i))} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const from=Number(e.dataTransfer.getData('text/plain'));if(Number.isInteger(from)&&from>=0&&from<p.scenes.length)reorder(i,from)}} className={i===index?'selected':''} onClick={()=>jump(i)}><img src={image(p,s.asset)}/><small>{i+1} · {time(s.duration)}</small></button>)}</div>
+        <div className="timeline" ref={track}>{p.scenes.map((s,i)=><button key={i} style={{flexBasis:0,flexGrow:s.duration}} aria-pressed={index===i} draggable onDragStart={e=>e.dataTransfer.setData('text/plain',String(i))} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const from=Number(e.dataTransfer.getData('text/plain'));if(Number.isInteger(from)&&from>=0&&from<p.scenes.length)reorder(i,from)}} className={i===index?'selected':''} onClick={()=>jump(i)}><img src={image(p,s.asset)}/><small>{i+1} · {time(s.duration)}</small></button>)}
+          <div className="playhead" role="slider" tabIndex={0} aria-label="Timeline playhead" aria-valuemin={0} aria-valuemax={total} aria-valuenow={position}
+            style={{left:100*position/total+'%'}}
+            onPointerDown={beginScrub} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))scrub(e)}}
+            onPointerUp={endScrub} onPointerCancel={endScrub}
+            onKeyDown={e=>{
+              if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+                e.preventDefault()
+                play(false)
+                seekTo(e.key==='Home'?0:e.key==='End'?total:position+(e.key==='ArrowRight'?1:-1)/30)
+              }
+            }}/>
+        </div>
       </div>:<div className="center empty-script"><h2>No scenes in this project</h2></div>}
-      {right&&<aside><h3>AI chat</h3>
-        <small>Changes apply to the entire video.</small>
-        {p.chat.map((t,i)=><div className="bubble" key={i}>{t}</div>)}
-        {p.notes.map((n,i)=><button key={i} onClick={()=>jump(n.index)}>{time(n.time)} · {n.text}</button>)}
-        {p.notes.length>0&&<Btn action={()=>{const scenes=p.scenes.map((s,i)=>({...s,text:p.notes.filter(n=>n.index===i).map(n=>n.text).join(' ').slice(0,1000)||s.text}));propose({scenes,text:'Apply comments',targets:[...new Set(p.notes.map(n=>n.index))]})}}>Review all comments</Btn>}
-        <textarea placeholder="Describe your edit…" value={msg} onChange={e=>message(e.target.value)}/>
-        <div className="row">{add}<Btn icon={Send} primary disabled={!current||!msg.trim()} action={()=>suggest(msg)}>Send</Btn></div>{uploads}
+      {right&&<aside className="chat-panel">
+        <h3>AI chat</h3>
+        <small>Describe an edit or name a scene.</small>
+        <div className="chat-log" ref={chatLog} role="log" aria-label="Chat messages">
+          {p.chat.map((t,i)=>typeof t==='string'?<div className="bubble" key={i}>{t}</div>:
+            <div className="assistant-message" key={i}><b><Sparkles size={15}/> AI assistant</b>{t.text}</div>)}
+          {p.notes.map((n,i)=><button key={i} onClick={()=>jump(n.index)}>{time(n.time)} · {n.text}</button>)}
+          {p.notes.length>0&&<Btn action={applyComments}>Apply comments</Btn>}
+          {uploads}
+        </div>
+        <form className="chat-input" onSubmit={event=>{event.preventDefault();sendEdit()}}>
+          <textarea aria-label="Describe your edit" placeholder="Describe your edit…" value={msg} onChange={e=>message(e.target.value)}
+            onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();sendEdit()}}}/>
+          <div className="row">{add}<span className="spacer"/><button type="submit" className="primary" disabled={!current||!msg.trim()}><Send size={17}/>Send</button></div>
+        </form>
       </aside>}
     </div>
   </div>
@@ -649,13 +785,8 @@ function App(){
   }
   const library=<main><div className="row"><Btn icon={ArrowLeft} action={home}>Home</Btn><h2>Projects</h2><span className="spacer"/><input placeholder="Search projects" value={query} onChange={e=>search(e.target.value)}/></div>{projectList}</main>
   function close(){setPickerOrigin('');setPreviewPlay(false);setPreviewIndex(0);show('');message('');play(false)}
-  const overlay=proposal||modal
-  const dialog=<div className="shade" onClick={e=>{if(e.target===e.currentTarget){close();propose(null)}}}>
-    <section className={modal==='Choose a product'?'dialog picker-dialog':'dialog'} role="dialog" aria-modal="true"><div className="row"><h2>{proposal?'Review changes':modal}</h2><span className="spacer"/><Btn icon={X} action={()=>{close();propose(null)}}/></div>
-      {proposal&&<>
-        {proposal.targets.map(i=><div className="split" key={i}><div><small>Scene {i+1} · Before</small><Shot p={p} s={p.scenes[i]} mini/></div><div><small>After</small><Shot p={p} s={proposal.scenes[i]} mini/></div></div>)}
-        <div className="row footer"><small>Est. +{estimateTokens(proposal.text)+sceneTokens(proposal.targets.map(i=>proposal.scenes[i]))} tokens</small><span className="spacer"/><Btn action={()=>propose(null)}>Cancel</Btn><Btn primary action={apply}>Apply changes</Btn></div>
-      </>}
+  const dialog=<div className="shade" onClick={e=>{if(e.target===e.currentTarget)close}}>
+    <section className={modal==='Choose a product'?'dialog picker-dialog':'dialog'} role="dialog" aria-modal="true"><div className="row"><h2>{modal}</h2><span className="spacer"/><Btn icon={X} action={()=>close}/></div>
       {modal==='Edit scene'&&current&&<><Field label="Title" value={current.title} onChange={title=>sceneChange({title})}/>
         <Field label="Camera motion" value={current.move} options={effects} onChange={move=>sceneChange({move})}/>
         <h3>Replace media</h3>{assetPicker(current.asset,asset=>sceneChange({asset}))}{add}{uploads}
@@ -672,7 +803,7 @@ function App(){
         <div className="row"><Btn action={()=>show('Product details')}>Cancel</Btn><Btn primary action={()=>{if(updateCatalog(catalog.filter(item=>item.id!==record.id)))close()}}>Delete</Btn></div>
       </>}
       {modal==='Brand'&&<>{field('brand','Brand',['PartnerFirst','Neutral'])}<label>Logo<input type="file" accept="image/*" onChange={e=>{const reader=new FileReader();reader.onload=()=>change({logo:reader.result});reader.readAsDataURL(e.target.files[0])}}/></label><Btn primary action={close}>Done</Btn></>}
-      {modal==='Revise script'&&<><Field label="New direction" value={msg} onChange={message}/><Btn primary action={()=>{change({scenes:draft({...p,description:msg||p.description,script:1})});close()}}>Update script</Btn></>}
+      {modal==='Revise script'&&<><Field label="New direction" value={msg} onChange={message}/><Btn primary action={()=>{const result=interpretEdit(msg,p.scenes);if(result.scenes){change({scenes:result.scenes});close()}else notify(result.reply)}}>Update script</Btn></>}
       {modal==='Quick preview'&&<><Shot key={previewIndex} p={p} s={variantScenes[previewIndex]} play={previewPlay} mini/><Btn icon={previewPlay?Pause:Play} action={()=>{if(!previewPlay&&previewIndex===variantScenes.length-1)setPreviewIndex(0);setPreviewPlay(!previewPlay)}}>{previewPlay?'Pause':'Play preview'}</Btn>{variantScenes.map((s,i)=><div className="row scene" key={i} onClick={()=>{setPreviewIndex(i);setPreviewPlay(false)}}><img src={image(p,s.asset)}/><Field label={'Scene '+(i+1)} value={s.text} onChange={text=>{setCustom(true);setText(variantScenes.map((v,j)=>i===j?text:v.text).join('\n'))}}/></div>)}<Btn primary action={()=>generate({...p,scenes:variantScenes})}>Open editor</Btn></>}
       {modal==='Add comment'&&<><Field label={'At '+time(position)} value={msg} onChange={message} area/><Btn primary disabled={!msg.trim()} action={()=>{change({notes:[...p.notes,{index,time:position,text:msg}]});close()}}>Save comment</Btn></>}
       {modal==='Versions'&&p.versions.map((v,i)=><Btn key={i} action={()=>{commit(v);jump(0);close()}}>Restore V{i+1}</Btn>)}
@@ -685,14 +816,14 @@ function App(){
       </>}
       {modal==='Export complete'&&<>
         <p>{p.title} · {format} · Demo render complete</p><small>WebM download: silent scene preview, 1.5 seconds per scene.</small>
-        <div className="screen" ref={screen}><Shot p={p} s={current} play={playing}/></div>{controls}
+        <div className="screen" ref={screen}><Shot p={p} s={current} offset={Math.max(0,position-start(index))}/></div>{controls}
         <div className="row wrap"><Btn action={close}>Back to editor</Btn><Btn primary icon={Download} action={()=>downloadPreview().catch(()=>notify('WebM unavailable in this browser'))}>Download preview (WebM)</Btn><Btn icon={Download} action={()=>{const a=document.createElement('a');a.download='Storyboard.txt';a.href='data:text/plain;charset=utf-8,'+encodeURIComponent(p.scenes.map((s,i)=>time(start(i))+' '+s.title+'\n'+s.text).join('\n\n'));a.click()}}>Download storyboard</Btn></div>
       </>}
     </section>
   </div>
   return <>{page!=='Editor'&&header}
     {page==='Products'?productPage:page==='Home'?homepage:page==='Clone'?clonePage:page==='Projects'?library:page==='Script review'?review:page==='Wizard'?wizard:editor}
-    {overlay&&dialog}
+    {modal&&dialog}
     {busy&&<div className="shade"><section className="progress">{mark}<h2>{busy.labels[busy.i]}</h2><progress value={busy.i+1} max={busy.labels.length}/><Btn action={stop}>Stop</Btn></section></div>}
     {notice&&<div className="toast">{notice}</div>}
   </>

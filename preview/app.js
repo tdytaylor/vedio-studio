@@ -19737,8 +19737,8 @@
   function Btn({ children, icon: Icon2, primary, action, ...props }) {
     return /* @__PURE__ */ import_react3.default.createElement("button", { className: primary ? "primary" : "", onClick: action, ...props }, Icon2 && /* @__PURE__ */ import_react3.default.createElement(Icon2, { size: 17 }), children);
   }
-  function Shot({ p, s, mini = false, play = false }) {
-    return /* @__PURE__ */ import_react3.default.createElement("div", { className: "shot layout" + p.style + " " + (mini ? "mini" : ""), style: { aspectRatio: p.ratio.replace(":", "/"), background: colors[p.color] } }, /* @__PURE__ */ import_react3.default.createElement("img", { className: play ? "motion " + s.move.replaceAll(" ", "") : "", src: image(p, s.asset), style: { animationDuration: s.duration + "s" } }), p.logo && /* @__PURE__ */ import_react3.default.createElement("img", { className: "logo", src: p.logo }), p.style === 2 && /* @__PURE__ */ import_react3.default.createElement("img", { className: "detail", src: image(p, (s.asset + 1) % 3) }), p.speaker === "Avatar" && /* @__PURE__ */ import_react3.default.createElement("div", { className: "presenter" }, /* @__PURE__ */ import_react3.default.createElement("img", { src: photos_default[9 + voices.indexOf(p.voice)] })), /* @__PURE__ */ import_react3.default.createElement("strong", null, s.title), p.caption && /* @__PURE__ */ import_react3.default.createElement("span", { className: "caption " + p.subtitle }, s.text));
+  function Shot({ p, s, mini = false, play = false, offset }) {
+    return /* @__PURE__ */ import_react3.default.createElement("div", { className: "shot layout" + p.style + " " + (mini ? "mini" : ""), style: { aspectRatio: p.ratio.replace(":", "/"), background: colors[p.color] } }, /* @__PURE__ */ import_react3.default.createElement("img", { className: play || offset != null ? "motion " + s.move.replaceAll(" ", "") : "", src: image(p, s.asset), style: { animationDuration: s.duration + "s", animationPlayState: offset == null ? "running" : "paused", animationDelay: offset == null ? "0s" : -offset + "s" } }), p.logo && /* @__PURE__ */ import_react3.default.createElement("img", { className: "logo", src: p.logo }), p.style === 2 && /* @__PURE__ */ import_react3.default.createElement("img", { className: "detail", src: image(p, (s.asset + 1) % 3) }), p.speaker === "Avatar" && /* @__PURE__ */ import_react3.default.createElement("div", { className: "presenter" }, /* @__PURE__ */ import_react3.default.createElement("img", { src: photos_default[9 + voices.indexOf(p.voice)] })), /* @__PURE__ */ import_react3.default.createElement("strong", null, s.title), p.caption && /* @__PURE__ */ import_react3.default.createElement("span", { className: "caption " + p.subtitle }, s.text));
   }
   var catalogKey = "video-studio-products";
   function productDetails(item, url = "") {
@@ -19790,7 +19790,11 @@
     const [selection, choose] = (0, import_react3.useState)([0]);
     const [custom, setCustom] = (0, import_react3.useState)(false);
     const [scriptText, setText] = (0, import_react3.useState)("");
-    const [proposal, propose] = (0, import_react3.useState)(null);
+    const chatLog = (0, import_react3.useRef)(null);
+    (0, import_react3.useEffect)(() => {
+      const log = chatLog.current;
+      if (log) log.scrollTop = log.scrollHeight;
+    }, [p.chat, p.notes, right, page]);
     const [past, history] = (0, import_react3.useState)([]);
     const [future, redo] = (0, import_react3.useState)([]);
     const [notice, notify] = (0, import_react3.useState)("");
@@ -19803,6 +19807,9 @@
     const fileInput = (0, import_react3.useRef)(null);
     const timer = (0, import_react3.useRef)();
     const screen = (0, import_react3.useRef)();
+    const track = (0, import_react3.useRef)();
+    const resumeAfterDrag = (0, import_react3.useRef)(false);
+    const scriptPanel = (0, import_react3.useRef)(null);
     const total = p.scenes.reduce((a, s) => a + s.duration, 0);
     const current = p.scenes[index] || p.scenes[0];
     const start = (i) => p.scenes.slice(0, i).reduce((a, s) => a + s.duration, 0);
@@ -19829,14 +19836,34 @@
     }, [notice]);
     (0, import_react3.useEffect)(() => {
       if (!playing) return;
-      const t = setInterval(() => seek((v) => Math.min(total, v + 0.1 * p.rate)), 100);
-      return () => clearInterval(t);
+      let last = performance.now();
+      let frame;
+      function tick(now) {
+        const delta = (now - last) * p.rate / 1e3;
+        last = now;
+        seek((v) => Math.min(total, v + delta));
+        frame = requestAnimationFrame(tick);
+      }
+      frame = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(frame);
     }, [playing, total, p.rate]);
+    function sceneAt(value) {
+      const found = p.scenes.findIndex((_, i) => start(i + 1) > value);
+      return found < 0 ? Math.max(0, p.scenes.length - 1) : found;
+    }
     (0, import_react3.useEffect)(() => {
-      if (!playing) return;
-      if (position >= total) play(false);
-      else select(p.scenes.findIndex((_, i) => start(i + 1) > position));
-    }, [position, playing]);
+      if (playing && position >= total) play(false);
+      select(sceneAt(position));
+    }, [position, total, playing]);
+    (0, import_react3.useEffect)(() => {
+      const panel = scriptPanel.current;
+      const line = panel?.querySelector(".line.selected");
+      if (line && panel.scrollHeight > panel.clientHeight) {
+        const bounds = panel.getBoundingClientRect();
+        const row = line.getBoundingClientRect();
+        if (row.top < bounds.top || row.bottom > bounds.bottom) panel.scrollTop += row.top - bounds.top - 10;
+      }
+    }, [index, left]);
     (0, import_react3.useEffect)(() => {
       if (!playing || muted || !current || p.speaker === "None" || !window.speechSynthesis) return;
       speak(current.text, current.voiceVersion);
@@ -19878,7 +19905,6 @@
       choose([0]);
       setBatch([]);
       message("");
-      propose(null);
       setCloneError("");
       search("");
     }
@@ -20063,7 +20089,6 @@
       const source = p.productUrl || p.prompt;
       const id = /watch/i.test(source) ? 1 : /server|hive/i.test(source) ? 2 : p.idProduct;
       const next = { ...p, idProduct: id, name: products[id], description: descriptions[id], price: project(id).price, chat: p.prompt.trim() ? [p.prompt] : [] };
-      if (!p.productUrl && p.prompt !== samplePrompt && p.prompt.trim() && !p.prompt.includes("://")) next.description = p.prompt.slice(0, 1e3);
       if (!p.selectedProduct && p.files.some((f) => f.src)) next.assets = [...p.assets].reverse();
       if (p.selectedProduct && !p.productUrl) Object.assign(next, { name: p.name, description: p.description, idProduct: p.idProduct, price: p.price });
       next.scenes = draft(next);
@@ -20132,32 +20157,96 @@
         notify("Scene " + (i + 1) + " voice regenerated");
       });
     }
-    function suggest(text) {
-      const targets = p.scenes.map((_, i) => i);
-      const scenes = p.scenes.map((s, i) => {
-        const lower = text.toLowerCase();
+    function interpretEdit(text, scenes, defaultIndex) {
+      const instruction = text.replace(/["“「][^"”」]*["”」]/g, "");
+      const quote = text.match(/["“「]([^"”」]+)["”」]/)?.[1]?.trim();
+      const number = instruction.match(/(?:scene|shot|slide|step|part)\s*#?\s*(\d+)|第\s*([一二三四五六七八九十\d]+)\s*[幕段个步镜]/i);
+      const ordinal = instruction.match(/\b(first|second|third|fourth|last)\s+(scene|shot|step|slide)\b/i);
+      let target = defaultIndex;
+      if (number) {
+        const value = number[1] || number[2];
+        target = (Number(value) || "\u4E00\u4E8C\u4E09\u56DB\u4E94\u516D\u4E03\u516B\u4E5D\u5341".indexOf(value) + 1) - 1;
+      } else if (ordinal) {
+        target = ordinal[1].toLowerCase() === "last" ? scenes.length - 1 : ["first", "second", "third", "fourth"].indexOf(ordinal[1].toLowerCase());
+      } else if (/current scene|this scene|当前|这一幕|这段/i.test(instruction)) target = index;
+      else if (/opening|intro|开头|开场|首幕/i.test(instruction)) target = 0;
+      else if (/ending|outro|结尾|最后一幕/i.test(instruction)) target = scenes.length - 1;
+      if (target != null && !scenes[target]) return { reply: "Which scene should I edit? This video has " + scenes.length + " scenes." };
+      const title = /\b(title|headline)\b|标题/i.test(instruction);
+      const narration = /\b(script|narration|voiceover|caption|subtitle|text|say|line)\b|旁白|字幕|讲稿|文案|文字/i.test(instruction);
+      const shorten = /shorter|shorten|trim|concise|简短|精简|缩短|简洁|删减|压缩/i.test(instruction);
+      const tone = /friendly|casual|conversational|professional|formal|口语|亲切|自然|专业|正式/i.test(instruction);
+      const closeup = /close[ -]?up|特写|接口图|接口细节/i.test(instruction);
+      const visual = closeup || /\b(image|photo|picture|visual|background|footage)\b|画面|图片|素材/i.test(instruction);
+      const motion = effects.find((effect) => instruction.toLowerCase().includes(effect.toLowerCase()));
+      const seconds = instruction.match(/(\d+(?:\.\d+)?)\s*(?:s\b|seconds?\b|秒)/i);
+      const duration = seconds && Number(seconds[1]);
+      const explicit = quote && (title || narration) && /replace|change|set|say|write|use|make|改|换|写|说|设置/i.test(instruction);
+      if (explicit && target == null && scenes.length > 1) return { reply: "Which scene should use that wording? Please include a scene number." };
+      if (title && !explicit || !explicit && !shorten && !tone && !visual && !motion && !duration) {
+        return { reply: "What would you like me to change? Try \u201CShorten scene 2\u201D or \u201CUse a close-up in scene 3.\u201D For exact wording, put the new title or narration in quotation marks." };
+      }
+      if (duration && (duration < 1 || duration > 600)) return { reply: "Please choose a duration between 1 and 600 seconds." };
+      const changes = /* @__PURE__ */ new Set();
+      const result = scenes.map((scene, i) => {
+        if (target != null && target !== i) return scene;
         const patch = {};
-        if (/image|photo|close|shot|visual|replace/.test(lower)) patch.asset = lower.includes("close") ? 2 : (s.asset + 1) % 3;
-        if (/short|trim|concise/.test(lower)) {
-          patch.text = s.text.split(" ").slice(0, Math.max(2, Math.ceil(s.text.split(" ").length / 2))).join(" ");
-          patch.duration = Math.max(2, s.duration * 0.75);
+        if (explicit) patch[title ? "title" : "text"] = quote.slice(0, 1e3);
+        if (shorten && !explicit) {
+          const words = scene.text.trim().split(/\s+/);
+          const count = Math.max(1, Math.ceil(words.length * 0.65));
+          patch.text = words.length > 1 ? words.slice(0, count).join(" ").replace(/[,:;]+$/, "") + "." : scene.text.slice(0, Math.ceil(scene.text.length * 0.65));
+          if (!duration) patch.duration = Math.max(1, scene.duration * 0.75);
         }
-        if (!Object.keys(patch).length) patch.text = lower.includes("friendly") ? "Let\u2019s take a look! " + s.text : text;
+        if (tone && !explicit) {
+          const base = (patch.text ?? scene.text).replace(/^(Let’s take a look! |Key point: )/, "");
+          patch.text = (/professional|formal|专业|正式/i.test(instruction) ? "Key point: " : "Let\u2019s take a look! ") + base;
+        }
+        if (visual) patch.asset = closeup ? 2 : (scene.asset + 1) % 3;
+        if (motion) patch.move = motion;
+        if (duration) patch.duration = target == null ? duration / scenes.length : duration;
         if (patch.text) patch.text = patch.text.slice(0, 1e3);
-        return { ...s, ...patch };
+        const fields = { title: "title", text: "narration", asset: "visuals", move: "camera motion", duration: "timing" };
+        for (const key of Object.keys(patch)) {
+          if (patch[key] === scene[key]) delete patch[key];
+          else changes.add(fields[key]);
+        }
+        return Object.keys(patch).length ? { ...scene, ...patch } : scene;
       });
-      propose({ scenes, text, targets });
-      message("");
-      play(false);
+      if (!changes.size) return { reply: "That setting is already in place. What else would you like to change?" };
+      return { scenes: result, reply: "I updated the " + [...changes].join(" and ") + " " + (target == null ? "across the video" : "in scene " + (target + 1)) + "." };
     }
-    function apply() {
-      const { scenes, text, targets } = proposal;
-      const patch = { scenes, notes: [], chat: [...p.chat, text], versions: [...p.versions, { scenes, style: p.style }], tokens: (p.tokens || 0) + estimateTokens(text) + sceneTokens(targets.map((i) => scenes[i])) };
-      run(["Updating selected scenes", "Refreshing preview"], () => {
-        commit(patch);
-        propose(null);
-        jump(targets[0]);
+    function sendEdit() {
+      const text = msg.trim();
+      if (!text || !current) return;
+      const result = interpretEdit(text, p.scenes);
+      if (result.scenes) applyEdit(result.scenes, text, result.reply);
+      else change({ chat: [...p.chat, text, { role: "assistant", text: result.reply }] });
+      message("");
+    }
+    function applyEdit(scenes, text, reply, notes = p.notes) {
+      const changed = scenes.filter((s, i) => s !== p.scenes[i]);
+      commit({
+        scenes,
+        notes,
+        chat: [...p.chat, text, { role: "assistant", text: reply }],
+        versions: [...p.versions, { scenes, style: p.style }],
+        tokens: (p.tokens || 0) + estimateTokens(text) + sceneTokens(changed)
       });
+      jump(index);
+    }
+    function applyComments() {
+      let scenes = p.scenes;
+      const pending = [];
+      const replies = [];
+      for (const note of p.notes) {
+        const result = interpretEdit(note.text, scenes, note.index);
+        if (result.scenes) scenes = result.scenes;
+        else pending.push(note);
+        replies.push(result.reply);
+      }
+      if (scenes !== p.scenes) applyEdit(scenes, "Apply comments", replies.join(" "), pending);
+      else change({ chat: [...p.chat, "Apply comments", { role: "assistant", text: replies.join(" ") }] });
     }
     const uploads = /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, /* @__PURE__ */ import_react3.default.createElement("input", { ref: fileInput, hidden: true, type: "file", multiple: true, accept: "image/*,.pdf,.txt,.docx,.pptx,video/*", onChange: readFiles }), /* @__PURE__ */ import_react3.default.createElement("div", { className: "row wrap" }, p.files.map((f, i) => f.name === "Removed" ? null : /* @__PURE__ */ import_react3.default.createElement("span", { className: "chip", key: i }, f.src ? /* @__PURE__ */ import_react3.default.createElement("img", { src: f.src }) : /* @__PURE__ */ import_react3.default.createElement(FileText, { size: 15 }), f.name, /* @__PURE__ */ import_react3.default.createElement(X, { size: 14, onClick: () => change({ files: p.files.map((v, n) => i === n ? { ...v, name: "Removed", src: null } : v), assets: p.assets.filter((n) => n !== i + 3) }) })))));
     const add = /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Plus, action: () => fileInput.current.click() }, "Add files");
@@ -20251,22 +20340,80 @@
     function assetPicker(value, selectAsset) {
       return /* @__PURE__ */ import_react3.default.createElement("div", { className: "assets" }, allAssets.map((n) => /* @__PURE__ */ import_react3.default.createElement("button", { key: n, className: value === n ? "selected" : "", onClick: () => selectAsset(n) }, /* @__PURE__ */ import_react3.default.createElement("img", { src: image(p, n) }))));
     }
+    function seekTo(value) {
+      const target = Math.max(0, Math.min(total, value));
+      seek(target);
+      select(sceneAt(target));
+    }
+    function scrub(event) {
+      const rect = track.current.getBoundingClientRect();
+      seekTo((event.clientX - rect.left) / rect.width * total);
+    }
+    function beginScrub(event) {
+      if (event.button !== 0) return;
+      resumeAfterDrag.current = playing;
+      play(false);
+      event.currentTarget.setPointerCapture(event.pointerId);
+      scrub(event);
+    }
+    function endScrub(event) {
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      if (event.type === "pointerup") scrub(event);
+      event.currentTarget.releasePointerCapture(event.pointerId);
+      if (resumeAfterDrag.current) play(true);
+      resumeAfterDrag.current = false;
+    }
     const controls = /* @__PURE__ */ import_react3.default.createElement("div", { className: "row control" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: playing ? Pause : Play, action: () => {
       if (position >= total) jump(0);
       play(!playing);
-    } }, playing ? "Pause" : "Play"), /* @__PURE__ */ import_react3.default.createElement("small", null, time(position), " / ", time(total)), /* @__PURE__ */ import_react3.default.createElement("input", { type: "range", min: 0, max: total, step: 0.1, value: position, onChange: (e) => {
-      const v = +e.target.value;
-      seek(v);
-      select(p.scenes.findIndex((_, i) => start(i + 1) > v) < 0 ? p.scenes.length - 1 : p.scenes.findIndex((_, i) => start(i + 1) > v));
-    } }), /* @__PURE__ */ import_react3.default.createElement("select", { value: p.rate, onChange: (e) => change({ rate: +e.target.value }) }, [0.75, 1, 1.25, 1.5, 2].map((n) => /* @__PURE__ */ import_react3.default.createElement("option", { key: n, value: n }, n, "\xD7"))), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: muted ? VolumeX : Volume2, action: () => mute(!muted) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Maximize, action: () => screen.current.requestFullscreen() }));
-    const editor = /* @__PURE__ */ import_react3.default.createElement("div", { className: "editor" }, /* @__PURE__ */ import_react3.default.createElement("div", { className: "row toolbar" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: ArrowLeft, action: home }, "Home"), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: PanelLeft, action: () => toggleLeft(!left) }), /* @__PURE__ */ import_react3.default.createElement("input", { className: "title", value: p.title || p.name, onChange: (e) => change({ title: e.target.value }) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Undo, disabled: !past.length, action: () => restore(true) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Redo, disabled: !future.length, action: () => restore(false) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { action: () => show("Versions") }, "V", p.versions.length || 1), /* @__PURE__ */ import_react3.default.createElement("span", { className: "spacer" }), /* @__PURE__ */ import_react3.default.createElement("small", { role: "status" }, saved && projects.includes(p) ? "Saved" : "Unsaved", " \xB7 ", (p.tokens || 0).toLocaleString("en-US"), " tokens used (est.)"), themeButton, saveButton, /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Share2, action: () => show("Share") }, "Share"), /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, icon: Download, disabled: !current, action: () => show("Export") }, "Export"), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: PanelRight, action: () => toggleRight(!right) })), /* @__PURE__ */ import_react3.default.createElement("div", { className: "work" }, left && /* @__PURE__ */ import_react3.default.createElement("aside", null, /* @__PURE__ */ import_react3.default.createElement("h3", null, "Script"), p.scenes.map((s, i) => /* @__PURE__ */ import_react3.default.createElement("div", { key: i, className: "line " + (i === index ? "selected" : ""), onClick: () => jump(i) }, /* @__PURE__ */ import_react3.default.createElement("small", null, "Scene ", i + 1, " \xB7 ", time(s.duration)), /* @__PURE__ */ import_react3.default.createElement("textarea", { "aria-label": "Scene " + (i + 1) + " narration", maxLength: 1e3, value: s.text, onChange: (e) => sceneChange({ text: e.target.value }, i) }), /* @__PURE__ */ import_react3.default.createElement("div", { className: "line-tools" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Sparkles, title: "AI polish", "aria-label": "AI polish scene " + (i + 1), disabled: !s.text.trim(), action: () => polish(i) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: RefreshCw, title: "Regenerate voice", "aria-label": "Regenerate voice for scene " + (i + 1), disabled: !s.text.trim(), action: () => regenerateVoice(i) }), /* @__PURE__ */ import_react3.default.createElement("small", null, s.text.length, " / 1000"))))), current ? /* @__PURE__ */ import_react3.default.createElement("div", { className: "center" }, /* @__PURE__ */ import_react3.default.createElement("div", { className: "screen", ref: modal === "Export complete" ? null : screen }, /* @__PURE__ */ import_react3.default.createElement(Shot, { key: index, p, s: current, play: playing })), controls, /* @__PURE__ */ import_react3.default.createElement("div", { className: "row" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { action: () => show("Edit scene") }, "Edit scene"), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: MessageSquare, action: () => show("Add comment") }, "Comment"), /* @__PURE__ */ import_react3.default.createElement("span", { className: "spacer" }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: ArrowLeft, disabled: !index, action: () => reorder(index - 1) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: ArrowRight, disabled: index === p.scenes.length - 1, action: () => reorder(index + 1) })), /* @__PURE__ */ import_react3.default.createElement("div", { className: "timeline" }, p.scenes.map((s, i) => /* @__PURE__ */ import_react3.default.createElement("button", { key: i, draggable: true, onDragStart: (e) => e.dataTransfer.setData("text/plain", String(i)), onDragOver: (e) => e.preventDefault(), onDrop: (e) => {
+    } }, playing ? "Pause" : "Play"), /* @__PURE__ */ import_react3.default.createElement("small", null, time(position), " / ", time(total)), /* @__PURE__ */ import_react3.default.createElement("input", { "aria-label": "Playback position", type: "range", min: 0, max: total, step: "any", value: position, onChange: (e) => seekTo(+e.target.value) }), /* @__PURE__ */ import_react3.default.createElement("select", { value: p.rate, onChange: (e) => change({ rate: +e.target.value }) }, [0.75, 1, 1.25, 1.5, 2].map((n) => /* @__PURE__ */ import_react3.default.createElement("option", { key: n, value: n }, n, "\xD7"))), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: muted ? VolumeX : Volume2, action: () => mute(!muted) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Maximize, action: () => screen.current.requestFullscreen() }));
+    const editor = /* @__PURE__ */ import_react3.default.createElement("div", { className: "editor" }, /* @__PURE__ */ import_react3.default.createElement("div", { className: "row toolbar" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: ArrowLeft, action: home }, "Home"), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: PanelLeft, action: () => toggleLeft(!left) }), /* @__PURE__ */ import_react3.default.createElement("input", { className: "title", value: p.title || p.name, onChange: (e) => change({ title: e.target.value }) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Undo, disabled: !past.length, action: () => restore(true) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Redo, disabled: !future.length, action: () => restore(false) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { action: () => show("Versions") }, "V", p.versions.length || 1), /* @__PURE__ */ import_react3.default.createElement("span", { className: "spacer" }), /* @__PURE__ */ import_react3.default.createElement("small", { role: "status" }, saved && projects.includes(p) ? "Saved" : "Unsaved", " \xB7 ", (p.tokens || 0).toLocaleString("en-US"), " tokens used (est.)"), themeButton, saveButton, /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Share2, action: () => show("Share") }, "Share"), /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, icon: Download, disabled: !current, action: () => show("Export") }, "Export"), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: PanelRight, action: () => toggleRight(!right) })), /* @__PURE__ */ import_react3.default.createElement("div", { className: "work" }, left && /* @__PURE__ */ import_react3.default.createElement("aside", { ref: scriptPanel }, /* @__PURE__ */ import_react3.default.createElement("h3", null, "Script"), p.scenes.map((s, i) => /* @__PURE__ */ import_react3.default.createElement("div", { key: i, className: "line " + (i === index ? "selected" : ""), onClick: () => jump(i) }, /* @__PURE__ */ import_react3.default.createElement("small", null, "Scene ", i + 1, " \xB7 ", time(s.duration)), /* @__PURE__ */ import_react3.default.createElement("textarea", { "aria-label": "Scene " + (i + 1) + " narration", maxLength: 1e3, value: s.text, onChange: (e) => sceneChange({ text: e.target.value }, i) }), /* @__PURE__ */ import_react3.default.createElement("div", { className: "line-tools" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Sparkles, title: "AI polish", "aria-label": "AI polish scene " + (i + 1), disabled: !s.text.trim(), action: () => polish(i) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: RefreshCw, title: "Regenerate voice", "aria-label": "Regenerate voice for scene " + (i + 1), disabled: !s.text.trim(), action: () => regenerateVoice(i) }), /* @__PURE__ */ import_react3.default.createElement("small", null, s.text.length, " / 1000"))))), current ? /* @__PURE__ */ import_react3.default.createElement("div", { className: "center" }, /* @__PURE__ */ import_react3.default.createElement("div", { className: "screen", ref: modal === "Export complete" ? null : screen }, /* @__PURE__ */ import_react3.default.createElement(Shot, { key: index, p, s: current, offset: Math.max(0, position - start(index)) })), controls, /* @__PURE__ */ import_react3.default.createElement("div", { className: "row" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { action: () => show("Edit scene") }, "Edit scene"), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: MessageSquare, action: () => show("Add comment") }, "Comment"), /* @__PURE__ */ import_react3.default.createElement("span", { className: "spacer" }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: ArrowLeft, disabled: !index, action: () => reorder(index - 1) }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: ArrowRight, disabled: index === p.scenes.length - 1, action: () => reorder(index + 1) })), /* @__PURE__ */ import_react3.default.createElement("div", { className: "timeline", ref: track }, p.scenes.map((s, i) => /* @__PURE__ */ import_react3.default.createElement("button", { key: i, style: { flexBasis: 0, flexGrow: s.duration }, "aria-pressed": index === i, draggable: true, onDragStart: (e) => e.dataTransfer.setData("text/plain", String(i)), onDragOver: (e) => e.preventDefault(), onDrop: (e) => {
       e.preventDefault();
       const from = Number(e.dataTransfer.getData("text/plain"));
       if (Number.isInteger(from) && from >= 0 && from < p.scenes.length) reorder(i, from);
-    }, className: i === index ? "selected" : "", onClick: () => jump(i) }, /* @__PURE__ */ import_react3.default.createElement("img", { src: image(p, s.asset) }), /* @__PURE__ */ import_react3.default.createElement("small", null, i + 1, " \xB7 ", time(s.duration)))))) : /* @__PURE__ */ import_react3.default.createElement("div", { className: "center empty-script" }, /* @__PURE__ */ import_react3.default.createElement("h2", null, "No scenes in this project")), right && /* @__PURE__ */ import_react3.default.createElement("aside", null, /* @__PURE__ */ import_react3.default.createElement("h3", null, "AI chat"), /* @__PURE__ */ import_react3.default.createElement("small", null, "Changes apply to the entire video."), p.chat.map((t, i) => /* @__PURE__ */ import_react3.default.createElement("div", { className: "bubble", key: i }, t)), p.notes.map((n, i) => /* @__PURE__ */ import_react3.default.createElement("button", { key: i, onClick: () => jump(n.index) }, time(n.time), " \xB7 ", n.text)), p.notes.length > 0 && /* @__PURE__ */ import_react3.default.createElement(Btn, { action: () => {
-      const scenes = p.scenes.map((s, i) => ({ ...s, text: p.notes.filter((n) => n.index === i).map((n) => n.text).join(" ").slice(0, 1e3) || s.text }));
-      propose({ scenes, text: "Apply comments", targets: [...new Set(p.notes.map((n) => n.index))] });
-    } }, "Review all comments"), /* @__PURE__ */ import_react3.default.createElement("textarea", { placeholder: "Describe your edit\u2026", value: msg, onChange: (e) => message(e.target.value) }), /* @__PURE__ */ import_react3.default.createElement("div", { className: "row" }, add, /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Send, primary: true, disabled: !current || !msg.trim(), action: () => suggest(msg) }, "Send")), uploads)));
+    }, className: i === index ? "selected" : "", onClick: () => jump(i) }, /* @__PURE__ */ import_react3.default.createElement("img", { src: image(p, s.asset) }), /* @__PURE__ */ import_react3.default.createElement("small", null, i + 1, " \xB7 ", time(s.duration)))), /* @__PURE__ */ import_react3.default.createElement(
+      "div",
+      {
+        className: "playhead",
+        role: "slider",
+        tabIndex: 0,
+        "aria-label": "Timeline playhead",
+        "aria-valuemin": 0,
+        "aria-valuemax": total,
+        "aria-valuenow": position,
+        style: { left: 100 * position / total + "%" },
+        onPointerDown: beginScrub,
+        onPointerMove: (e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e);
+        },
+        onPointerUp: endScrub,
+        onPointerCancel: endScrub,
+        onKeyDown: (e) => {
+          if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+            e.preventDefault();
+            play(false);
+            seekTo(e.key === "Home" ? 0 : e.key === "End" ? total : position + (e.key === "ArrowRight" ? 1 : -1) / 30);
+          }
+        }
+      }
+    ))) : /* @__PURE__ */ import_react3.default.createElement("div", { className: "center empty-script" }, /* @__PURE__ */ import_react3.default.createElement("h2", null, "No scenes in this project")), right && /* @__PURE__ */ import_react3.default.createElement("aside", { className: "chat-panel" }, /* @__PURE__ */ import_react3.default.createElement("h3", null, "AI chat"), /* @__PURE__ */ import_react3.default.createElement("small", null, "Describe an edit or name a scene."), /* @__PURE__ */ import_react3.default.createElement("div", { className: "chat-log", ref: chatLog, role: "log", "aria-label": "Chat messages" }, p.chat.map((t, i) => typeof t === "string" ? /* @__PURE__ */ import_react3.default.createElement("div", { className: "bubble", key: i }, t) : /* @__PURE__ */ import_react3.default.createElement("div", { className: "assistant-message", key: i }, /* @__PURE__ */ import_react3.default.createElement("b", null, /* @__PURE__ */ import_react3.default.createElement(Sparkles, { size: 15 }), " AI assistant"), t.text)), p.notes.map((n, i) => /* @__PURE__ */ import_react3.default.createElement("button", { key: i, onClick: () => jump(n.index) }, time(n.time), " \xB7 ", n.text)), p.notes.length > 0 && /* @__PURE__ */ import_react3.default.createElement(Btn, { action: applyComments }, "Apply comments"), uploads), /* @__PURE__ */ import_react3.default.createElement("form", { className: "chat-input", onSubmit: (event) => {
+      event.preventDefault();
+      sendEdit();
+    } }, /* @__PURE__ */ import_react3.default.createElement(
+      "textarea",
+      {
+        "aria-label": "Describe your edit",
+        placeholder: "Describe your edit\u2026",
+        value: msg,
+        onChange: (e) => message(e.target.value),
+        onKeyDown: (e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            sendEdit();
+          }
+        }
+      }
+    ), /* @__PURE__ */ import_react3.default.createElement("div", { className: "row" }, add, /* @__PURE__ */ import_react3.default.createElement("span", { className: "spacer" }), /* @__PURE__ */ import_react3.default.createElement("button", { type: "submit", className: "primary", disabled: !current || !msg.trim() }, /* @__PURE__ */ import_react3.default.createElement(Send, { size: 17 }), "Send"))))));
     async function downloadPreview() {
       const canvas = document.createElement("canvas");
       const [w, h] = p.ratio === "9:16" ? [450, 800] : p.ratio === "1:1" ? [720, 720] : [960, 540];
@@ -20284,7 +20431,7 @@
       const chunks = [];
       recorder.ondataavailable = (e) => chunks.push(e.data);
       recorder.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
+        stream.getTracks().forEach((track2) => track2.stop());
         const url = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
         const link = document.createElement("a");
         link.href = url;
@@ -20323,24 +20470,20 @@
       message("");
       play(false);
     }
-    const overlay = proposal || modal;
     const dialog = /* @__PURE__ */ import_react3.default.createElement("div", { className: "shade", onClick: (e) => {
-      if (e.target === e.currentTarget) {
-        close();
-        propose(null);
-      }
-    } }, /* @__PURE__ */ import_react3.default.createElement("section", { className: modal === "Choose a product" ? "dialog picker-dialog" : "dialog", role: "dialog", "aria-modal": "true" }, /* @__PURE__ */ import_react3.default.createElement("div", { className: "row" }, /* @__PURE__ */ import_react3.default.createElement("h2", null, proposal ? "Review changes" : modal), /* @__PURE__ */ import_react3.default.createElement("span", { className: "spacer" }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: X, action: () => {
-      close();
-      propose(null);
-    } })), proposal && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, proposal.targets.map((i) => /* @__PURE__ */ import_react3.default.createElement("div", { className: "split", key: i }, /* @__PURE__ */ import_react3.default.createElement("div", null, /* @__PURE__ */ import_react3.default.createElement("small", null, "Scene ", i + 1, " \xB7 Before"), /* @__PURE__ */ import_react3.default.createElement(Shot, { p, s: p.scenes[i], mini: true })), /* @__PURE__ */ import_react3.default.createElement("div", null, /* @__PURE__ */ import_react3.default.createElement("small", null, "After"), /* @__PURE__ */ import_react3.default.createElement(Shot, { p, s: proposal.scenes[i], mini: true })))), /* @__PURE__ */ import_react3.default.createElement("div", { className: "row footer" }, /* @__PURE__ */ import_react3.default.createElement("small", null, "Est. +", estimateTokens(proposal.text) + sceneTokens(proposal.targets.map((i) => proposal.scenes[i])), " tokens"), /* @__PURE__ */ import_react3.default.createElement("span", { className: "spacer" }), /* @__PURE__ */ import_react3.default.createElement(Btn, { action: () => propose(null) }, "Cancel"), /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, action: apply }, "Apply changes"))), modal === "Edit scene" && current && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, /* @__PURE__ */ import_react3.default.createElement(Field, { label: "Title", value: current.title, onChange: (title) => sceneChange({ title }) }), /* @__PURE__ */ import_react3.default.createElement(Field, { label: "Camera motion", value: current.move, options: effects, onChange: (move) => sceneChange({ move }) }), /* @__PURE__ */ import_react3.default.createElement("h3", null, "Replace media"), assetPicker(current.asset, (asset) => sceneChange({ asset })), add, uploads, /* @__PURE__ */ import_react3.default.createElement(Field, { label: "Scene length (seconds)", value: current.duration, options: [.../* @__PURE__ */ new Set([current.duration, 3, 5, 10, 15, 20])], onChange: (v) => sceneChange({ duration: +v }) }), field("subtitle", "Caption style", ["Classic", "Bold", "Highlight"]), /* @__PURE__ */ import_react3.default.createElement("label", { className: "row" }, /* @__PURE__ */ import_react3.default.createElement("input", { type: "checkbox", checked: p.caption, onChange: () => change({ caption: !p.caption }) }), "Show captions"), field("music", "Music (demo)", ["Off", "Ambient", "Upbeat"]), speakers, /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, action: close }, "Done")), modal === "Choose a product" && picker, ["Add product", "Product details"].includes(modal) && productForm, modal === "Delete product?" && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, /* @__PURE__ */ import_react3.default.createElement("p", null, "Remove ", record.name, " from Products?"), /* @__PURE__ */ import_react3.default.createElement("div", { className: "row" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { action: () => show("Product details") }, "Cancel"), /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, action: () => {
+      if (e.target === e.currentTarget) close;
+    } }, /* @__PURE__ */ import_react3.default.createElement("section", { className: modal === "Choose a product" ? "dialog picker-dialog" : "dialog", role: "dialog", "aria-modal": "true" }, /* @__PURE__ */ import_react3.default.createElement("div", { className: "row" }, /* @__PURE__ */ import_react3.default.createElement("h2", null, modal), /* @__PURE__ */ import_react3.default.createElement("span", { className: "spacer" }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: X, action: () => close })), modal === "Edit scene" && current && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, /* @__PURE__ */ import_react3.default.createElement(Field, { label: "Title", value: current.title, onChange: (title) => sceneChange({ title }) }), /* @__PURE__ */ import_react3.default.createElement(Field, { label: "Camera motion", value: current.move, options: effects, onChange: (move) => sceneChange({ move }) }), /* @__PURE__ */ import_react3.default.createElement("h3", null, "Replace media"), assetPicker(current.asset, (asset) => sceneChange({ asset })), add, uploads, /* @__PURE__ */ import_react3.default.createElement(Field, { label: "Scene length (seconds)", value: current.duration, options: [.../* @__PURE__ */ new Set([current.duration, 3, 5, 10, 15, 20])], onChange: (v) => sceneChange({ duration: +v }) }), field("subtitle", "Caption style", ["Classic", "Bold", "Highlight"]), /* @__PURE__ */ import_react3.default.createElement("label", { className: "row" }, /* @__PURE__ */ import_react3.default.createElement("input", { type: "checkbox", checked: p.caption, onChange: () => change({ caption: !p.caption }) }), "Show captions"), field("music", "Music (demo)", ["Off", "Ambient", "Upbeat"]), speakers, /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, action: close }, "Done")), modal === "Choose a product" && picker, ["Add product", "Product details"].includes(modal) && productForm, modal === "Delete product?" && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, /* @__PURE__ */ import_react3.default.createElement("p", null, "Remove ", record.name, " from Products?"), /* @__PURE__ */ import_react3.default.createElement("div", { className: "row" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { action: () => show("Product details") }, "Cancel"), /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, action: () => {
       if (updateCatalog(catalog.filter((item) => item.id !== record.id))) close();
     } }, "Delete"))), modal === "Brand" && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, field("brand", "Brand", ["PartnerFirst", "Neutral"]), /* @__PURE__ */ import_react3.default.createElement("label", null, "Logo", /* @__PURE__ */ import_react3.default.createElement("input", { type: "file", accept: "image/*", onChange: (e) => {
       const reader = new FileReader();
       reader.onload = () => change({ logo: reader.result });
       reader.readAsDataURL(e.target.files[0]);
     } })), /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, action: close }, "Done")), modal === "Revise script" && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, /* @__PURE__ */ import_react3.default.createElement(Field, { label: "New direction", value: msg, onChange: message }), /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, action: () => {
-      change({ scenes: draft({ ...p, description: msg || p.description, script: 1 }) });
-      close();
+      const result = interpretEdit(msg, p.scenes);
+      if (result.scenes) {
+        change({ scenes: result.scenes });
+        close();
+      } else notify(result.reply);
     } }, "Update script")), modal === "Quick preview" && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, /* @__PURE__ */ import_react3.default.createElement(Shot, { key: previewIndex, p, s: variantScenes[previewIndex], play: previewPlay, mini: true }), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: previewPlay ? Pause : Play, action: () => {
       if (!previewPlay && previewIndex === variantScenes.length - 1) setPreviewIndex(0);
       setPreviewPlay(!previewPlay);
@@ -20362,13 +20505,13 @@
     } }, "Copy link")), modal === "Export" && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, /* @__PURE__ */ import_react3.default.createElement("h3", null, "Export preview"), /* @__PURE__ */ import_react3.default.createElement("p", null, "Simulated MP4 render \xB7 ", time(total), " \xB7 ", p.ratio), /* @__PURE__ */ import_react3.default.createElement(Choices, { items: ["720p", "1080p"], value: format, set: setFormat }), /* @__PURE__ */ import_react3.default.createElement("div", { className: "row footer" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, action: () => run(["Rendering scenes", "Mixing narration", "Preparing export"], () => {
       jump(0);
       show("Export complete");
-    }) }, "Render video"))), modal === "Export complete" && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, /* @__PURE__ */ import_react3.default.createElement("p", null, p.title, " \xB7 ", format, " \xB7 Demo render complete"), /* @__PURE__ */ import_react3.default.createElement("small", null, "WebM download: silent scene preview, 1.5 seconds per scene."), /* @__PURE__ */ import_react3.default.createElement("div", { className: "screen", ref: screen }, /* @__PURE__ */ import_react3.default.createElement(Shot, { p, s: current, play: playing })), controls, /* @__PURE__ */ import_react3.default.createElement("div", { className: "row wrap" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { action: close }, "Back to editor"), /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, icon: Download, action: () => downloadPreview().catch(() => notify("WebM unavailable in this browser")) }, "Download preview (WebM)"), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Download, action: () => {
+    }) }, "Render video"))), modal === "Export complete" && /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, /* @__PURE__ */ import_react3.default.createElement("p", null, p.title, " \xB7 ", format, " \xB7 Demo render complete"), /* @__PURE__ */ import_react3.default.createElement("small", null, "WebM download: silent scene preview, 1.5 seconds per scene."), /* @__PURE__ */ import_react3.default.createElement("div", { className: "screen", ref: screen }, /* @__PURE__ */ import_react3.default.createElement(Shot, { p, s: current, offset: Math.max(0, position - start(index)) })), controls, /* @__PURE__ */ import_react3.default.createElement("div", { className: "row wrap" }, /* @__PURE__ */ import_react3.default.createElement(Btn, { action: close }, "Back to editor"), /* @__PURE__ */ import_react3.default.createElement(Btn, { primary: true, icon: Download, action: () => downloadPreview().catch(() => notify("WebM unavailable in this browser")) }, "Download preview (WebM)"), /* @__PURE__ */ import_react3.default.createElement(Btn, { icon: Download, action: () => {
       const a = document.createElement("a");
       a.download = "Storyboard.txt";
       a.href = "data:text/plain;charset=utf-8," + encodeURIComponent(p.scenes.map((s, i) => time(start(i)) + " " + s.title + "\n" + s.text).join("\n\n"));
       a.click();
     } }, "Download storyboard")))));
-    return /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, page !== "Editor" && header, page === "Products" ? productPage : page === "Home" ? homepage : page === "Clone" ? clonePage : page === "Projects" ? library : page === "Script review" ? review : page === "Wizard" ? wizard : editor, overlay && dialog, busy && /* @__PURE__ */ import_react3.default.createElement("div", { className: "shade" }, /* @__PURE__ */ import_react3.default.createElement("section", { className: "progress" }, mark, /* @__PURE__ */ import_react3.default.createElement("h2", null, busy.labels[busy.i]), /* @__PURE__ */ import_react3.default.createElement("progress", { value: busy.i + 1, max: busy.labels.length }), /* @__PURE__ */ import_react3.default.createElement(Btn, { action: stop }, "Stop"))), notice && /* @__PURE__ */ import_react3.default.createElement("div", { className: "toast" }, notice));
+    return /* @__PURE__ */ import_react3.default.createElement(import_react3.default.Fragment, null, page !== "Editor" && header, page === "Products" ? productPage : page === "Home" ? homepage : page === "Clone" ? clonePage : page === "Projects" ? library : page === "Script review" ? review : page === "Wizard" ? wizard : editor, modal && dialog, busy && /* @__PURE__ */ import_react3.default.createElement("div", { className: "shade" }, /* @__PURE__ */ import_react3.default.createElement("section", { className: "progress" }, mark, /* @__PURE__ */ import_react3.default.createElement("h2", null, busy.labels[busy.i]), /* @__PURE__ */ import_react3.default.createElement("progress", { value: busy.i + 1, max: busy.labels.length }), /* @__PURE__ */ import_react3.default.createElement(Btn, { action: stop }, "Stop"))), notice && /* @__PURE__ */ import_react3.default.createElement("div", { className: "toast" }, notice));
   }
   (0, import_client.createRoot)(document.getElementById("root")).render(/* @__PURE__ */ import_react3.default.createElement(App, null));
 })();

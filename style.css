@@ -233,3 +233,22 @@ progress{display:block;width:100%;accent-color:#25c7b8;margin:18px 0}
 :root:not([data-theme="dark"]) .project:hover{background:#eaf6f5}
 :root:not([data-theme="dark"]) .picker-dialog .product-search input{background:transparent}
 @media(max-width:650px){header button[aria-label] svg{display:block}}
+
+.chat-panel{display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.chat-panel h3{margin:0 0 6px}
+.chat-log{flex:1;overflow-y:auto;min-height:0;overflow-wrap:anywhere;overscroll-behavior:contain}
+.chat-log .bubble{white-space:pre-wrap}
+.chat-log>button{width:100%;margin:4px 0}
+.chat-input{flex:none;border-top:1px solid var(--line);padding-top:12px}
+.chat-input textarea{display:block;resize:none;height:96px;min-height:0;margin-bottom:10px}
+@media(max-width:960px){.chat-panel{height:450px}}
+
+.timeline{position:relative;overflow:visible;gap:0;padding:12px 0 0;margin:0 10px}
+.timeline button{min-width:0;overflow:hidden;border-radius:6px;padding:4px}
+.timeline button.selected{border-color:#00a99c;box-shadow:inset 0 0 0 1px #00a99c}
+.playhead{position:absolute;inset:0 auto 0;width:22px;transform:translateX(-50%);cursor:ew-resize;touch-action:none;z-index:3}
+.playhead:before,.playhead:after{content:"";position:absolute;left:50%;transform:translateX(-50%);background:#00a99c;box-shadow:0 0 0 1px #fff9}
+.playhead:before{top:0;bottom:0;width:2px}
+.playhead:after{width:14px;height:16px;top:0;border-radius:4px 4px 8px 8px}
+.assistant-message{margin:12px 0 20px;line-height:1.55}
+.assistant-message b{display:flex;align-items:center;gap:6px;color:var(--accent);font-size:13px;margin-bottom:5px}
