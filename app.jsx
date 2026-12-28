@@ -63,7 +63,7 @@ function GuideGallery({items,onUpload,onRemove,onPreview}){
       <button type="button" className="guide-gallery-preview" aria-label={'Preview media '+(i+1)} onClick={()=>onPreview(media)}>
         {media.type==='video'?<video src={media.src} muted preload="metadata"/>:<img src={media.src} alt={media.label||'Step image'}/>}
       </button>
-      <button type="button" className="guide-gallery-remove" aria-label={'Remove media '+(i+1)} onClick={()=>onRemove(i)}><X size={15}/></button>
+      <button type="button" className="guide-gallery-remove image-remove" aria-label={'Remove media '+(i+1)} onClick={()=>onRemove(i)}><X size={15}/></button>
     </div>)}
     <label className="guide-gallery-add" title="Upload images"><Plus size={26}/><span>Upload images</span>
       <input type="file" accept="image/*" multiple aria-label="Upload images" onChange={e=>{const files=Array.from(e.target.files);e.target.value='';onUpload(files)}}/>
@@ -624,22 +624,25 @@ function App(){
     {!cloneProducts.length&&<p>No products selected.</p>}
   </div>
   const clonePage=<main className="wizard clone-wizard">
-    <div className="row"><Btn icon={ArrowLeft} action={home}>Home</Btn><h2>Ad Clone</h2></div>
-    <div className="steps">{['Input','Review','Settings'].map((label,i)=><button key={label} className={cloneStep===i?'selected':''} disabled={i>cloneStep} onClick={()=>{setCloneStep(i);setCloneError('')}}>{i+1}. {label}</button>)}</div>
+    <div className="row page-nav"><Btn icon={ArrowLeft} action={home} className="nav-back">Home</Btn><h2>Ad Clone</h2></div>
+    <nav className="steps clone-steps" aria-label="Ad Clone progress">{['Input','Review','Settings'].map((label,i)=><button key={label} aria-current={cloneStep===i?'step':undefined} className={cloneStep===i?'selected':''} disabled={i>cloneStep} onClick={()=>{setCloneStep(i);setCloneError('')}}><span>{i+1}</span>{label}</button>)}</nav>
     <section>
       {cloneStep===0&&<>
         <h2>Reference video</h2>
-        <div className="row wrap"><label>Video URL<input type="url" placeholder="Paste reference video URL" value={p.reference||''} onChange={e=>{if(cloneObjectUrl.current)URL.revokeObjectURL(cloneObjectUrl.current);cloneObjectUrl.current='';setCloneUpload(null);setCloneDuration(0);setReferenceFailed(false);change({reference:e.target.value});setCloneError('')}}/></label>
-          <Btn action={()=>{if(cloneObjectUrl.current)URL.revokeObjectURL(cloneObjectUrl.current);cloneObjectUrl.current='';setCloneUpload(null);change({reference:'https://video.example/ads/demo'});setCloneError('')}}>Use sample</Btn></div>
-        <label>Or upload video<input type="file" accept="video/*" onChange={uploadReference}/></label>
-        {cloneUpload&&referencePreview}
+        <div className="clone-reference-input">
+          <label>Video URL<input type="url" placeholder="Paste reference video URL" value={p.reference||''} onChange={e=>{if(cloneObjectUrl.current)URL.revokeObjectURL(cloneObjectUrl.current);cloneObjectUrl.current='';setCloneUpload(null);setCloneDuration(0);setReferenceFailed(false);change({reference:e.target.value});setCloneError('')}}/></label>
+          <div className="input-divider"><span>or</span></div>
+          <label className="quote-upload clone-upload"><FileText size={22}/><b>Upload video</b><small>Choose a reference video file</small><input type="file" accept="video/*" onChange={uploadReference}/></label>
+          {cloneUpload&&<><div className="row guide-file-row"><FileText size={18}/><span className="file-name-actions"><b>{cloneUpload.name}</b><button type="button" className="file-remove" aria-label="Remove reference video" onClick={()=>{if(cloneObjectUrl.current)URL.revokeObjectURL(cloneObjectUrl.current);cloneObjectUrl.current='';setCloneUpload(null);setCloneDuration(0)}}><X size={16}/></button></span></div>{referencePreview}</>}
+          <Btn className="sample-link" action={()=>{if(cloneObjectUrl.current)URL.revokeObjectURL(cloneObjectUrl.current);cloneObjectUrl.current='';setCloneUpload(null);change({reference:'https://video.example/ads/demo'});setCloneError('')}}>Use sample <ArrowRight size={15}/></Btn>
+        </div>
       </>}
       {cloneStep===1&&<>
         <h2>Review</h2><h3>Reference video</h3>{referencePreview}
         <div className="clone-analysis"><h3>AI analysis · Demo</h3><p>Hook → Product showcase → Key benefits → Call to action</p></div>
       </>}
       {cloneStep<2&&<>
-        <div className="row"><h3>Selected products</h3><span className="spacer"/><Btn icon={Plus} action={()=>openPicker('Clone')}>{cloneProducts.length?'Add products':'Choose from product'}</Btn></div>
+        <div className="row clone-products-head"><h3>Selected products</h3><span className="spacer"/><Btn icon={Plus} action={()=>openPicker('Clone')}>{cloneProducts.length?'Add products':'Choose from product'}</Btn></div>
         {cloneStep===0&&<form className="clone-product-url row" onSubmit={addCloneProductUrl}>
           <label>Product URL<input type="url" placeholder="Paste product URL" value={cloneProductUrl} onChange={e=>{setCloneProductUrl(e.target.value);setCloneError('')}}/></label>
           <button type="submit" disabled={!cloneProductUrl.trim()}><Plus size={17}/> Add URL</button>
@@ -686,14 +689,18 @@ function App(){
     const file=Array.from(e.clipboardData.files).find(f=>f.type.startsWith('image/'))
     if(file){e.preventDefault();loadQuoteFile(file)}
   }}>
-    <div className="row"><Btn icon={ArrowLeft} action={home}>Home</Btn><h2>Quote to Video</h2></div>
-    <section><h1>Create from quote</h1><p>Upload a quote or paste a link to create a product solution video.</p>
-      <label>Upload image or PDF<input type="file" accept="image/*,application/pdf" onChange={e=>{loadQuoteFile(e.target.files[0]);e.target.value=''}}/></label>
-      {quoteSource&&<div className="row quote-source"><FileText size={20}/><b>{quoteSource.name}</b><span className="spacer"/><Btn action={()=>show('Quote preview')}>Preview</Btn><Btn icon={X} action={()=>{if(quoteSourceUrl.current)URL.revokeObjectURL(quoteSourceUrl.current);quoteSourceUrl.current='';setQuoteSource(null)}}>Remove</Btn></div>}
-      <label>Quote URL<input type="url" placeholder="Paste quote URL" value={quoteUrl} onChange={e=>{setQuoteUrl(e.target.value);setQuoteError('');if(e.target.value&&quoteSource){if(quoteSourceUrl.current)URL.revokeObjectURL(quoteSourceUrl.current);quoteSourceUrl.current='';setQuoteSource(null)}}}/></label>
-      <Btn action={sampleQuote}>Try a sample quote</Btn>
+    <div className="row page-nav"><Btn icon={ArrowLeft} action={home} className="nav-back">Home</Btn><h2>Quote to Video</h2></div>
+    <section className="quote-input-section">
+      <div className="quote-intro"><h2>Upload a quote or paste a link</h2><p>Create a product solution video.</p></div>
+      <label className="quote-upload"><FileText size={24}/><b>Upload image or PDF</b><small>Choose a file or paste an image</small><input type="file" accept="image/*,application/pdf" onChange={e=>{loadQuoteFile(e.target.files[0]);e.target.value=''}}/></label>
+      {quoteSource&&<div className="row guide-file-row"><FileText size={18}/>
+        <span className="file-name-actions"><button type="button" className="guide-file-link" onClick={()=>show('Quote preview')}>{quoteSource.name}</button>
+        <button type="button" className="file-remove" aria-label="Remove quote file" onClick={()=>{if(quoteSourceUrl.current)URL.revokeObjectURL(quoteSourceUrl.current);quoteSourceUrl.current='';setQuoteSource(null)}}><X size={16}/></button></span></div>}
+      <div className="input-divider"><span>or</span></div>
+      <label className="quote-url-label">Quote URL<input type="url" placeholder="Paste quote URL" value={quoteUrl} onChange={e=>{setQuoteUrl(e.target.value);setQuoteError('');if(e.target.value&&quoteSource){if(quoteSourceUrl.current)URL.revokeObjectURL(quoteSourceUrl.current);quoteSourceUrl.current='';setQuoteSource(null)}}}/></label>
+      <Btn className="sample-link" action={sampleQuote}>Try a sample quote <ArrowRight size={15}/></Btn>
       {quoteError&&<p role="alert">{quoteError}</p>}
-      <div className="row footer"><Btn action={home}>Back</Btn><span className="spacer"/><Btn primary icon={Sparkles} action={analyzeQuote} disabled={!quoteSource&&!quoteUrl.trim()}>Analyze quote</Btn></div>
+      <div className="row footer"><span className="spacer"/><Btn primary icon={Sparkles} action={analyzeQuote} disabled={!quoteSource&&!quoteUrl.trim()}>Analyze quote</Btn></div>
     </section>
   </main>
   function editQuoteBlock(id,patch){
@@ -867,14 +874,15 @@ function App(){
   }
   const guideInput=<main className="wizard guide-wizard">
     <div className="row"><Btn icon={ArrowLeft} action={home}>Home</Btn><h2>Guide to Video</h2></div>
-    <section><h1>Create from guide</h1>
+    <section className="guide-input-section">
       <div className="guide-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();loadGuide(e.dataTransfer.files[0])}}>
         <FileText size={30}/><label>Guide manual · PDF required<input type="file" accept=".pdf,application/pdf" onChange={e=>{loadGuide(e.target.files[0]);e.target.value=''}}/></label>
         <small>Drop a PDF here or choose a file.</small>
       </div>
-      {guideFile&&<div className="row quote-source"><FileText size={18}/><b>{guideFile.name}</b><small>{guideFile.pages?guideFile.pages+(guideFile.pages===1?' page':' pages'):''}</small><span className="spacer"/>
-        <Btn action={()=>{setGuideMediaPage(1);show('Guide manual preview')}}>Preview manual</Btn>
-        <Btn action={()=>{if(guideUrl.current)URL.revokeObjectURL(guideUrl.current);guideUrl.current='';setGuideFile(null)}}>Remove</Btn></div>}
+      {guideFile&&<div className="row guide-file-row"><FileText size={18}/>
+        <span className="file-name-actions"><button type="button" className="guide-file-link" onClick={()=>{setGuideMediaPage(1);show('Guide manual preview')}}>{guideFile.name}</button>
+        <button type="button" className="file-remove" aria-label="Remove guide manual" onClick={()=>{if(guideUrl.current)URL.revokeObjectURL(guideUrl.current);guideUrl.current='';setGuideFile(null)}}><X size={16}/></button></span>
+        <small>{guideFile.pages?guideFile.pages+(guideFile.pages===1?' page':' pages'):''}</small></div>}
       <Btn action={sampleGuide}>Try a sample guide</Btn>
       <div className="row"><h3>Related products · Optional</h3><span className="spacer"/><Btn icon={Plus} action={()=>openPicker('Guide')}>Choose from product</Btn></div>
       {guideProductCards()}
@@ -889,8 +897,9 @@ function App(){
   const guideReview=<>
     <h2>Review guide</h2>
     {guideImages.find(x=>x.page===1)&&<img className="guide-cover" src={guideImages.find(x=>x.page===1).src} alt="Manual cover"/>}
-    <div className="row quote-source"><FileText size={24}/><b>{p.guideName}</b><small>{p.guidePages?p.guidePages+' pages':''}</small><span className="spacer"/>
-      <Btn action={()=>{setGuideMediaPage(1);show('Guide manual preview')}}>Preview manual</Btn></div>
+    <div className="row guide-file-row"><FileText size={18}/>
+      <button type="button" className="guide-file-link" onClick={()=>{setGuideMediaPage(1);show('Guide manual preview')}}>{p.guideName}</button>
+      <small>{p.guidePages?p.guidePages+' pages':''}</small></div>
     <div className="row"><h3>Related products</h3><span className="spacer"/><Btn icon={Plus} action={()=>openPicker('Guide')}>Add products</Btn></div>
     {p.guideProducts?.length?guideProductCards():<p>No related products selected. You can continue with the manual alone.</p>}
     <h3>Tutorial scope</h3><small>Suggested topics · Demo analysis</small>
@@ -1104,7 +1113,7 @@ function App(){
   </div>
   const header=<header><button className="brand" onClick={home}>{mark} Video Studio</button><span className="spacer"/><small>Interactive demo</small>{themeButton}<Btn icon={Folder} action={()=>{search('');navigate('Projects')}}>Projects</Btn><Btn icon={Package} action={()=>{setReturnPage(page);navigate('Products')}}>Products</Btn></header>
   const homepage=<main className="home"><div className="glow"/><h1>What would you like to create?</h1>{composer}
-    <div className="row shortcuts">{tools.map((t,i)=><Btn key={t} icon={icons[i]} action={()=>begin(t)}><span>{t}<small>{t==='Ad Clone'?'Remake any ad from a URL':t==='Quote to Video'?'Create a product solution video from a quote':t==='Guide to Video'?'Turn user manuals into step-by-step tutorial videos':'Create a video from a product link'}</small></span></Btn>)}</div>
+    <div className="shortcuts" aria-label="Creation tools">{tools.map((t,i)=>{const Icon=icons[i];return <button type="button" className="shortcut-card" key={t} onClick={()=>begin(t)}><span className="shortcut-icon"><Icon size={21}/></span><span className="shortcut-copy"><b>{t}</b><small>{t==='Ad Clone'?'Remake an ad from a URL':t==='Quote to Video'?'Create a solution video from a quote':t==='Guide to Video'?'Turn manuals into tutorial videos':'Create a video from a product link'}</small></span><ArrowRight className="shortcut-arrow" size={16}/></button>})}</div>
     <div className="row recent"><h2>Recent projects</h2><span className="spacer"/><Btn action={()=>navigate('Projects')}>View all <ArrowRight size={16}/></Btn></div>
     {projectList}
   </main>
@@ -1177,7 +1186,7 @@ function App(){
     })
   }
   const linkPage=<main className="link-page">
-    <div className="row"><Btn icon={ArrowLeft} action={home}>Home</Btn><h2>URL to Video</h2></div>
+    <div className="row page-nav"><Btn icon={ArrowLeft} action={home} className="nav-back">Home</Btn><h2>URL to Video</h2></div>
     <form onSubmit={analyzeUrl} noValidate>
       <h1>Turn a <span>product link</span> into a video</h1>
       <p>Amazon, Shopify, App Store, or any product page</p>
@@ -1227,7 +1236,7 @@ function App(){
       {stage==='Review'&&p.tool==='Guide to Video'&&guideReview}
       {stage==='Review'&&p.tool==='Quote to Video'&&<>
         <h2>Review quote products</h2>
-        <div className="row quote-source"><FileText size={18}/><small>{p.quoteSourceName}</small><span className="spacer"/><Btn action={()=>show('Quote preview')}>Preview quote</Btn></div>
+        <div className="row guide-file-row"><FileText size={18}/><button type="button" className="guide-file-link" onClick={()=>show('Quote preview')}>{p.quoteSourceName}</button></div>
         <div className="row"><b>{p.quoteProducts.length} products found · 1 video</b><span className="spacer"/><Btn icon={Plus} action={()=>openPicker('Quote')}>Add products</Btn></div>
         {p.quoteProducts.length>1&&<p className="clone-hint">All selected products will be featured in one video.</p>}
         <div className="product-blocks">{p.quoteProducts.map((item,i)=><article className="product-block" key={item.id}>
@@ -1244,7 +1253,7 @@ function App(){
             <Btn action={()=>{setQuoteMatchId(item.id);openPicker('Quote match')}}>Match product</Btn>
             {!item.libraryId&&<Btn action={()=>saveQuoteProduct(item)}>Save to product library</Btn>}
           </div>
-          <div className="block-media">{item.images.map((src,j)=><div key={j}><img src={src} alt={'Product '+(i+1)+' image '+(j+1)}/><Btn icon={X} aria-label={'Remove image '+(j+1)} action={()=>editQuoteBlock(item.id,{images:item.images.filter((_,k)=>k!==j)})}/></div>)}</div>
+          <div className="block-media">{item.images.map((src,j)=><div key={j}><img src={src} alt={'Product '+(i+1)+' image '+(j+1)}/><Btn className="image-remove" icon={X} aria-label={'Remove image '+(j+1)} action={()=>editQuoteBlock(item.id,{images:item.images.filter((_,k)=>k!==j)})}/></div>)}</div>
         </article>)}</div>
         <Btn action={()=>setShowExcluded(!showExcluded)}>{showExcluded?'Hide':'Show'} excluded items</Btn>
         {showExcluded&&<p className="quote-excluded">Shipping · Tax · Discount</p>}
@@ -1259,7 +1268,7 @@ function App(){
             <div className="row wrap"><Field label="Product name" value={block.name} onChange={name=>updateProductBlock(i,{name})}/><Field label="Price" value={block.price} onChange={price=>updateProductBlock(i,{price})}/></div>
             <Field label="Description" value={block.description} area onChange={description=>updateProductBlock(i,{description})}/>
             <div className="row"><h3>Media</h3><span className="spacer"/><label className="media-upload">Add images<input type="file" accept="image/*" multiple onChange={e=>uploadProductMedia(i,e)}/></label></div>
-            <div className="block-media">{block.images.map((src,j)=><div key={j}><img src={src} alt={'Product '+(i+1)+' image '+(j+1)}/><Btn icon={X} aria-label={'Remove product '+(i+1)+' image '+(j+1)} action={()=>updateProductBlock(i,{images:block.images.filter((_,k)=>k!==j)})}/></div>)}</div>
+            <div className="block-media">{block.images.map((src,j)=><div key={j}><img src={src} alt={'Product '+(i+1)+' image '+(j+1)}/><Btn className="image-remove" icon={X} aria-label={'Remove product '+(i+1)+' image '+(j+1)} action={()=>updateProductBlock(i,{images:block.images.filter((_,k)=>k!==j)})}/></div>)}</div>
           </article>)}</div>
           <Btn action={()=>show('Brand')}>Brand kit</Btn>
         </>:<>
